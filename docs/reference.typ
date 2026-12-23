@@ -50,7 +50,8 @@ message as the result). So a page and Typst run the same file. `wgw-widget` impl
   panes anywhere, `[[x, y, width, height], ...]` as fractions of the figure from its top left; `wheelZoom: true` zooms on plain scrolling over the figure; `under`, `{control: pane}`, sets controls in columns under side-by-side panes; `links` are groups of
   panes that turn and zoom together, `[[1, 2, 3], ...]`, each pane keeping its own fit; `live: true` asks for one
   frame after another, `frame` counting up, each drawn as it comes. `plane` is `true` for a figure in 2D, or a list
-  of the panes that are, `[1]`; `locked: true` keeps readers from turning, panning or zooming it.
+  of the panes that are, `[1]`; `locked: true` keeps readers from turning, panning or zooming it, and `locked: false` lets them pan
+  and zoom 2D panes too; without it, 2D panes stay put and 3D ones turn.
 - `scene(mesh, state)` returns a patch (below) for a state, JSON:
   `{controls: {name: value}, picks: [{vertex, layer, point, frame}], frame}`. For an animation it's asked for each
   frame; a layer a later frame leaves out stays as it is in frame 0.

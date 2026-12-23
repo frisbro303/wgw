@@ -244,14 +244,15 @@ class Figure:
     picked: a vertex of the layer "mesh" picked from the start. keep_picks: keep every pick, not only the latest.
     panes: the views' relative widths, such as (2, 1), for layers with pane=1.
     flat: flat shading for the layer "mesh".
-    plane: show the figure in 2D, the xy plane seen from above, panned rather than turned: True for every pane, or
+    plane: show the figure in 2D, the xy plane seen from above, fixed unless locked=False: True for every pane, or
         a list of panes.
-    locked: readers can't turn, pan or zoom the figure.
+    locked: True keeps readers from turning, panning or zooming the figure; False lets them pan and zoom a 2D one too.
+        By default 3D panes turn and 2D panes stay put.
     """
 
     def __init__(self, scene, controls=None, *, title="wgw", up="z", view=(-60, 20), pick="click", height=420,
                  fps=30, loop=True, grid=False, grid_toggle=None, picked=None, keep_picks=False, panes=None,
-                 flat=False, plane=False, locked=False):
+                 flat=False, plane=False, locked=None):
         if up not in ("x", "y", "z"):
             raise ValueError(f'up is "x", "y" or "z", not {up!r}')
         if pick not in ("click", "hover", "none"):
@@ -260,7 +261,7 @@ class Figure:
             title, scene = Path(scene).name, Path(scene).read_bytes()
         self.scene, self.controls, self.title, self.height = scene, dict(controls or {}), title, height
         plane = plane if isinstance(plane, bool) else [int(p) for p in plane]
-        self.options = {"up": up, "view": list(view), "pick": pick, "flat": flat, "plane": plane, "locked": bool(locked)}
+        self.options = {"up": up, "view": list(view), "pick": pick, "flat": flat, "plane": plane, "locked": locked}
         self.setup = {
             "controls": {k: c.spec if isinstance(c, (Slider, Button)) else bool(c) for k, c in self.controls.items()},
             "frames": 1, "fps": fps, "loop": loop, "keepPicks": keep_picks,

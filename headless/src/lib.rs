@@ -40,7 +40,7 @@ pub struct Figure {
     #[serde(default)]
     pub plane: Value,
     #[serde(default)]
-    pub locked: bool,
+    pub locked: Option<bool>,
     /// The figure's size in CSS pixels, and how many image pixels to each (2 by default).
     pub width: f32,
     pub height: f32,
@@ -244,7 +244,7 @@ fn setup_json(setup: &[u8]) -> Result<Value, String> {
 fn framing(figure: &Figure, setup: &Value) -> Framing {
     let mut framing = Framing::from_setup(setup);
     framing.planes = std::mem::take(&mut framing.planes).union(Planes::parse(&figure.plane));
-    framing.locked |= figure.locked;
+    framing.locked = figure.locked.or(framing.locked);
     framing
 }
 

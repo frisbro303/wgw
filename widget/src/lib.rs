@@ -257,7 +257,7 @@ pub struct Setup {
     keep_picks: bool,
     live: bool,
     plane: Option<Value>,
-    locked: bool,
+    locked: Option<bool>,
 }
 
 impl Setup {
@@ -353,7 +353,7 @@ impl Setup {
         self
     }
     /// A figure in 2D: every pane looks straight down at the xy plane (x to the right, y up), without perspective,
-    /// fitted to its layers' bounding box; a drag pans rather than turns, and layers are drawn in their order
+    /// fitted to its layers' bounding box and fixed in place (see `movable`); layers are drawn in their order
     /// (later ones over earlier ones), unlit. For diagrams, graphs, charts and anything else flat.
     pub fn plane(mut self) -> Self {
         self.plane = Some(Value::Bool(true));
@@ -371,7 +371,11 @@ impl Setup {
     }
     /// Lock the view: readers can't turn, pan or zoom the figure (clicks still pick, and the controls still work).
     pub fn locked(mut self) -> Self {
-        self.locked = true;
+        self.locked = Some(true);
+        self
+    }
+    pub fn movable(mut self) -> Self {
+        self.locked = Some(false);
         self
     }
     /// Keep every pick (each click adds one) rather than only the latest.

@@ -107,7 +107,8 @@ A figure. `scene` is a .wgw file's path or bytes (a widget, or a mesh); its laye
 or a function of a State returning them, called again whenever a control moves or a point is picked. `controls`
 are name => Slider or name => true/false (a checkbox). up is "x", "y" or "z"; view is (turn, tilt) in degrees, or
 (turn, tilt, scale); pick is "click", "hover" or "none"; height is in CSS pixels. plane shows the figure in 2D, the
-xy plane seen from above (true, or a vector of panes, from 0); locked keeps readers from turning, panning or zooming.
+xy plane seen from above (true, or a vector of panes, from 0); locked = true keeps readers from turning, panning or
+zooming; false lets them pan and zoom a 2D figure too (by default 3D panes turn and 2D panes stay put).
 """
 mutable struct Figure
     scene::Any
@@ -122,7 +123,7 @@ end
 
 function Figure(scene, controls::Pair...; title = "wgw", up = "z", view = (-60, 20), pick = "click", height = 420,
                 fps = 30, loop = true, grid = false, keep_picks = false, flat = false, plane = false,
-                locked = false)
+                locked = nothing)
     if scene isa AbstractString
         title, scene = basename(scene), read(scene)
     end

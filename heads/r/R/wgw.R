@@ -86,9 +86,10 @@ wgw_pick <- function(s) { picks <- attr(s, "picks"); if (length(picks)) picks[[l
 #' state returning them, called again whenever a control moves or a point is picked, with `controls` (sliders, and
 #' TRUE or FALSE for checkboxes) by name. up is "x", "y" or "z"; view is c(turn, tilt) in degrees; pick is "click",
 #' "hover" or "none"; height is in CSS pixels. plane shows the figure in 2D, the xy plane seen from above (TRUE, or
-#' a vector of panes, from 0); locked keeps readers from turning, panning or zooming.
+#' a vector of panes, from 0); locked = TRUE keeps readers from turning, panning or zooming, FALSE lets them pan and
+#' zoom a 2D figure too (by default 3D panes turn and 2D panes stay put).
 wgw_figure <- function(scene, controls = list(), title = "wgw", up = "z", view = c(-60, 20), pick = "click", height = 420,
-                       plane = FALSE, locked = FALSE) {
+                       plane = FALSE, locked = NULL) {
   if (is.character(scene)) {
     title <- basename(scene)
     scene <- readBin(scene, "raw", file.size(scene))

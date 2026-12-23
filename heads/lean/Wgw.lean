@@ -151,7 +151,7 @@ structure Figure where
   pick : String := "click"
   height : Nat := 420
   plane : Bool := false
-  locked : Bool := false
+  locked : Option Bool := none
 
 namespace Figure
 def layers (scene : Scene) : Figure := { source := .layers scene }
@@ -225,7 +225,7 @@ def save (f : Figure) (path : System.FilePath) (width : Nat := 800) (height : Na
       pure ("scene", encode (← scene { values, picks := #[] }))
   let figure := Json.mkObj [("width", width), ("height", height), ("scale", Lean.toJson scale),
     ("background", match background with | some c => Json.str c | none => Json.null),
-    ("up", f.up), ("view", Lean.toJson [f.view.1, f.view.2]), ("flat", false), ("plane", f.plane), ("locked", f.locked)]
+    ("up", f.up), ("view", Lean.toJson [f.view.1, f.view.2]), ("flat", false), ("plane", f.plane), ("locked", Lean.toJson f.locked)]
   let video := Json.mkObj <| ([("seconds", seconds), ("spin", spin), ("fps", fps)].filterMap fun (k, v) => v.map (k, Lean.toJson ·))
     ++ (frames.map fun n => ("frames", Lean.toJson n)).toList
   let child ← spawn #["--serve"]
@@ -251,7 +251,7 @@ def display (f : Figure) : IO Unit := do
   let setup := Json.mkObj [("controls", Json.mkObj f.controls), ("frames", 1), ("fps", 30), ("loop", true),
     ("grid", false), ("keepPicks", false)]
   let options := Json.mkObj [("up", f.up), ("view", Lean.toJson [f.view.1, f.view.2]), ("pick", f.pick),
-    ("plane", f.plane), ("locked", f.locked)]
+    ("plane", f.plane), ("locked", Lean.toJson f.locked)]
   writeFrame child.stdin (Json.mkObj [("type", "figure"), ("id", "1"), ("title", f.title), ("options", options),
     ("setup", setup), ("height", f.height), ("body", kind)]) body
   repeat

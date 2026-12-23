@@ -281,7 +281,7 @@ impl Renderer {
         if let Some(moved) = &mut self.press {
             *moved += d.x.abs() + d.y.abs();
         }
-        if self.framing.locked {
+        if self.framing.locked(self.active) {
             self.pointers[i] = (id, x, y);
             return false;
         }
@@ -325,12 +325,9 @@ impl Renderer {
 
     /// Move every pane's camera from the keyboard, by radians of turn: 3D panes turn, 2D panes pan.
     pub fn turn_by(&mut self, dyaw: f32, dpitch: f32) {
-        if self.framing.locked {
-            return;
-        }
         for pane in 0..self.cameras.len() {
             let (size, fit) = (self.pane_size(pane), self.fits.get(pane).copied().flatten());
-            if let Some(fit) = fit {
+            if let Some(fit) = fit.filter(|_| !self.framing.locked(pane)) {
                 self.cameras[pane].nudge(dyaw, dpitch, size.x / size.y.max(1.0), &fit);
             }
         }
@@ -351,11 +348,10 @@ impl Renderer {
     }
 
     pub fn zoom_by(&mut self, factor: f32) {
-        if self.framing.locked {
-            return;
-        }
-        for camera in &mut self.cameras {
-            camera.zoom_by(factor);
+        for (pane, camera) in self.cameras.iter_mut().enumerate() {
+            if !self.framing.locked(pane) {
+                camera.zoom_by(factor);
+            }
         }
     }
 
@@ -385,10 +381,10 @@ impl Renderer {
         self.last_frame = now;
         let mut moving = false;
 
-        if self.pointers.is_empty() && !self.framing.locked {
+        if self.pointers.is_empty() {
             for pane in 0..self.cameras.len() {
                 let (size, fit) = (self.pane_size(pane), self.fits.get(pane).copied().flatten());
-                if let Some(fit) = fit {
+                if let Some(fit) = fit.filter(|_| !self.framing.locked(pane)) {
                     moving |= self.cameras[pane].glide(dt, size, &fit);
                 }
             }

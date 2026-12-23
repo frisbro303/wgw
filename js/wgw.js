@@ -153,7 +153,7 @@ export class Viewer {
       fps: +(options.fps ?? d.fps ?? 30),
       flat: options.flat ?? flag(d.flat),
       plane: options.plane ?? parsePlane(d.plane),
-      locked: options.locked ?? flag(d.locked),
+      locked: options.locked ?? (d.locked === undefined ? undefined : d.locked !== "false"),
       credit: options.credit ?? d.credit !== "false",
       widget: options.widget,
     };
@@ -477,8 +477,9 @@ export class Viewer {
 
   configure(info) {
     const plane = planes(info.plane, this.options.plane);
-    this.locked = !!(info.locked || this.options.locked);
-    this.core.configure(JSON.stringify({ ...info, plane, locked: this.locked }));
+    const locked = this.options.locked ?? info.locked ?? null;
+    this.locked = locked ?? plane === true;
+    this.core.configure(JSON.stringify({ ...info, plane, locked }));
     this.canvas.classList.toggle("wgw-locked", this.locked);
     if (!this.el.dataset.label) this.canvas.setAttribute("aria-label", this.locked ? "Figure" : plane === true ? LABEL_2D : LABEL_3D);
   }

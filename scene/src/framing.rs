@@ -46,7 +46,7 @@ pub struct Framing {
     pub rects: Vec<[f32; 4]>,
     pub links: Vec<Vec<usize>>,
     pub planes: Planes,
-    pub locked: bool,
+    pub locked: Option<bool>,
     pub grid: bool,
 }
 
@@ -65,7 +65,7 @@ impl Framing {
                 .filter(|g| g.len() > 1)
                 .collect(),
             planes: Planes::parse(&setup["plane"]),
-            locked: setup["locked"].as_bool().unwrap_or(false),
+            locked: setup["locked"].as_bool(),
             grid: match &setup["grid"] {
                 Value::Bool(b) => *b,
                 Value::Object(o) => o.get("toggle").and_then(Value::as_bool).unwrap_or(false),
@@ -76,6 +76,10 @@ impl Framing {
 
     pub fn space(&self, pane: usize) -> Space {
         self.planes.space(pane)
+    }
+
+    pub fn locked(&self, pane: usize) -> bool {
+        self.locked.unwrap_or(self.space(pane) == Space::D2)
     }
 
     pub fn linked(&self, a: usize) -> impl Iterator<Item = usize> + '_ {

@@ -180,6 +180,10 @@ impl<'a> Figure<'a> {
         self.options["locked"] = json!(true);
         self
     }
+    pub fn movable(mut self) -> Self {
+        self.options["locked"] = json!(false);
+        self
+    }
     /// The figure's height, in CSS pixels.
     pub fn height(mut self, px: u32) -> Self {
         self.height = px;

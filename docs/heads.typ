@@ -38,7 +38,7 @@ In Rust, `wgw_show::Figure::widget(w)` runs a `Widget` natively: the same code `
 file. Julia and R count from 1, as those languages do (faces and segments, and a pick's vertex and frame); the
 others from 0. Arrays with one more leading axis than usual (frames × n × 3 vertices) are an animation. Vertices
 can be n × 2, for a figure in 2D: every head's figure takes `plane` (on for every pane, or a list of panes) and
-`locked`, as a page's #link("/figures/#attributes")[attributes] do.
+`locked` (`false` lets readers pan and zoom 2D panes, which otherwise stay put), as a page's #link("/figures/#attributes")[attributes] do.
 
 Python also reads and writes `.wgw` mesh files, a mesh and any arrays its widget needs (`MeshData` in a widget):
 `wgw.write("spot.wgw", vertices, faces, evecs=evecs)` and `wgw.read("spot.wgw")`. A layer's parameters and
