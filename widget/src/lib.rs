@@ -255,6 +255,9 @@ pub struct Setup {
     under: serde_json::Map<String, Value>,
     wheel_zoom: bool,
     keep_picks: bool,
+    live: bool,
+    plane: Option<Value>,
+    locked: bool,
 }
 
 impl Setup {
@@ -290,6 +293,14 @@ impl Setup {
     }
     pub fn fps(mut self, fps: f64) -> Self {
         self.fps = Some(fps);
+        self
+    }
+    /// A live figure: `scene` is asked for frame after frame for as long as the figure shows (`state.frame` counting
+    /// up from 0, at `fps` at most), each drawn as it comes rather than stacked into an animation. A control moving
+    /// or a pick doesn't start the count again: the widget keeps what it needs between calls (in a `RefCell`, say),
+    /// such as a simulation it steps on.
+    pub fn live(mut self) -> Self {
+        self.live = true;
         self
     }
     /// Play the frames once rather than looping.
@@ -341,6 +352,28 @@ impl Setup {
         self.links.push(panes.to_vec());
         self
     }
+    /// A figure in 2D: every pane looks straight down at the xy plane (x to the right, y up), without perspective,
+    /// fitted to its layers' bounding box; a drag pans rather than turns, and layers are drawn in their order
+    /// (later ones over earlier ones), unlit. For diagrams, graphs, charts and anything else flat.
+    pub fn plane(mut self) -> Self {
+        self.plane = Some(Value::Bool(true));
+        self
+    }
+    pub fn plane_pane(mut self, pane: u32) -> Self {
+        let mut panes = match self.plane.take() {
+            Some(Value::Bool(true)) => return self.plane(),
+            Some(Value::Array(p)) => p,
+            _ => Vec::new(),
+        };
+        panes.push(json!(pane));
+        self.plane = Some(Value::Array(panes));
+        self
+    }
+    /// Lock the view: readers can't turn, pan or zoom the figure (clicks still pick, and the controls still work).
+    pub fn locked(mut self) -> Self {
+        self.locked = true;
+        self
+    }
     /// Keep every pick (each click adds one) rather than only the latest.
     pub fn keep_picks(mut self) -> Self {
         self.keep_picks = true;
@@ -370,6 +403,9 @@ impl Setup {
             "wheelZoom": self.wheel_zoom,
             "under": if self.under.is_empty() { Value::Null } else { Value::Object(self.under.clone()) },
             "keepPicks": self.keep_picks,
+            "live": self.live,
+            "plane": self.plane.clone().unwrap_or(Value::Bool(false)),
+            "locked": self.locked,
         })
     }
 }
@@ -382,6 +418,29 @@ pub struct Layer(LayerPatch);
 
 fn flat3<T: Copy>(rows: &[[T; 3]]) -> Vec<T> {
     rows.iter().flatten().copied().collect()
+}
+
+pub trait Coords {
+    const DIM: usize;
+    fn coords(&self) -> &[f32];
+}
+
+impl Coords for [f32; 2] {
+    const DIM: usize = 2;
+    fn coords(&self) -> &[f32] {
+        self
+    }
+}
+
+impl Coords for [f32; 3] {
+    const DIM: usize = 3;
+    fn coords(&self) -> &[f32] {
+        self
+    }
+}
+
+fn rows<P: Coords>(rows: &[P]) -> (Data, Vec<usize>) {
+    (Data::F32(rows.iter().flat_map(|r| r.coords().iter().copied()).collect()), vec![rows.len(), P::DIM])
 }
 
 impl Layer {
@@ -447,6 +506,9 @@ impl Layer {
     pub fn flat(self, on: bool) -> Self {
         self.param("flat", on)
     }
+    pub fn lit(self, on: bool) -> Self {
+        self.param("lit", on)
+    }
 }
 
 // The layers take their arrays as anything that's a slice of rows (`Vec`s, `&Vec`s, slices, arrays), so a widget
@@ -455,10 +517,10 @@ impl Layer {
 /// A triangle mesh.
 pub struct Mesh;
 impl Mesh {
-    pub fn new(vertices: impl AsRef<[[f32; 3]]>, faces: impl AsRef<[[u32; 3]]>) -> Layer {
-        let (vertices, faces) = (vertices.as_ref(), faces.as_ref());
-        let (n, m) = (vertices.len(), faces.len());
-        Layer::new("mesh").array("vertices", Data::F32(flat3(vertices)), vec![n, 3]).array("faces", Data::U32(flat3(faces)), vec![m, 3])
+    pub fn new<P: Coords>(vertices: impl AsRef<[P]>, faces: impl AsRef<[[u32; 3]]>) -> Layer {
+        let (vertices, shape) = rows(vertices.as_ref());
+        let faces = faces.as_ref();
+        Layer::new("mesh").array("vertices", vertices, shape).array("faces", Data::U32(flat3(faces)), vec![faces.len(), 3])
     }
     /// The figure's own mesh (from its `src`), changed only in its parameters and values.
     pub fn existing() -> Layer {
@@ -469,20 +531,18 @@ impl Mesh {
 /// Points, drawn as dots.
 pub struct Points;
 impl Points {
-    pub fn new(vertices: impl AsRef<[[f32; 3]]>) -> Layer {
-        let vertices = vertices.as_ref();
-        let n = vertices.len();
-        Layer::new("points").array("vertices", Data::F32(flat3(vertices)), vec![n, 3])
+    pub fn new<P: Coords>(vertices: impl AsRef<[P]>) -> Layer {
+        let (vertices, shape) = rows(vertices.as_ref());
+        Layer::new("points").array("vertices", vertices, shape)
     }
 }
 
 /// A curve, or any set of segments.
 pub struct Lines;
 impl Lines {
-    pub fn new(vertices: impl AsRef<[[f32; 3]]>) -> Layer {
-        let vertices = vertices.as_ref();
-        let n = vertices.len();
-        Layer::new("lines").array("vertices", Data::F32(flat3(vertices)), vec![n, 3])
+    pub fn new<P: Coords>(vertices: impl AsRef<[P]>) -> Layer {
+        let (vertices, shape) = rows(vertices.as_ref());
+        Layer::new("lines").array("vertices", vertices, shape)
     }
 }
 
@@ -498,10 +558,9 @@ impl Layer {
 /// Arrows: a vector field.
 pub struct Vectors;
 impl Vectors {
-    pub fn new(origins: impl AsRef<[[f32; 3]]>, vectors: impl AsRef<[[f32; 3]]>) -> Layer {
-        let (origins, vectors) = (origins.as_ref(), vectors.as_ref());
-        let n = origins.len();
-        Layer::new("vectors").array("vertices", Data::F32(flat3(origins)), vec![n, 3]).array("vectors", Data::F32(flat3(vectors)), vec![n, 3])
+    pub fn new<P: Coords>(origins: impl AsRef<[P]>, vectors: impl AsRef<[P]>) -> Layer {
+        let ((origins, shape), (vectors, vshape)) = (rows(origins.as_ref()), rows(vectors.as_ref()));
+        Layer::new("vectors").array("vertices", origins, shape).array("vectors", vectors, vshape)
     }
 }
 
@@ -524,6 +583,12 @@ impl Scene {
     /// A line of text shown under the figure, beside its controls: a step count, say.
     pub fn text(mut self, text: impl Into<String>) -> Self {
         self.0.text = Some(text.into());
+        self
+    }
+    /// Set a control: a slider to a value (as `state.value` gives it) or a checkbox on or off. The figure moves it,
+    /// then asks for the scene again with it, so a widget can reset its sliders when a button is pressed.
+    pub fn set(mut self, name: &str, value: impl Into<Value>) -> Self {
+        self.0.controls.insert(name.into(), value.into());
         self
     }
     /// The scene as patch bytes, as a widget returns it (and as wgw-show sends a scene to its window).

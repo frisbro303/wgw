@@ -103,6 +103,7 @@ impl Primitive for Mesh {
         let range = data.range();
         p.f2(gl, "uRange", range.x, range.y);
         p.i1(gl, "uFlat", data.flag("flat", false) as i32);
+        p.i1(gl, "uLit", view.lit(data) as i32);
         let opacity = data.number("opacity", 1.0).clamp(0.0, 1.0) as f32;
         p.f1(gl, "uOpacity", opacity);
         gl::bind_texture(gl, p, "uMap", g.colormap);

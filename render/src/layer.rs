@@ -3,6 +3,7 @@
 //! Adding a kind means one new module implementing `Primitive`, and a line in `Kind`.
 
 use glam::{Mat4, Vec2, Vec3};
+use wgw_scene::camera::Space;
 
 use crate::gl::Gl;
 use crate::shaders::Shaders;
@@ -28,6 +29,17 @@ pub struct View {
     pub dpr: f32,
     /// The fitted scene's radius in the layers' own units, for sizes given relative to the scene.
     pub radius: f32,
+    pub space: Space,
+}
+
+impl View {
+    pub fn lit(&self, data: &LayerData) -> bool {
+        data.flag("lit", self.space == Space::D3)
+    }
+
+    pub fn lift(&self, data: &LayerData, default: f64) -> f32 {
+        data.number("lift", if self.space == Space::D3 { default } else { 0.0 }) as f32
+    }
 }
 
 pub struct Hit {

@@ -5,16 +5,15 @@ use std::rc::Rc;
 
 use glam::{Vec2, Vec4, Vec4Swizzles};
 use wgw_scene::array::{Data, NdArray};
-use wgw_scene::camera::{self, Camera, Fit, Up};
+use wgw_scene::camera::{self, Camera, Fit, Space, Up};
+use wgw_scene::framing::Framing;
 use wgw_scene::mesh_file::MeshFile;
 
 use crate::gl::{self, consts as glow, Gl, Rgba};
 use crate::layer::{self, Kind, Layer, LayerData, Style, View};
 use crate::shaders::Shaders;
 
-const TURN_SPEED: f32 = 0.008; // radians per CSS pixel
 const CLICK_SLOP: f32 = 6.0; // CSS pixels a press can move and still be a click
-const GLIDE: f32 = 280.0; // ms for the glide after a drag to slow by a factor e
 
 struct Animation {
     start: f64, // -inf: show the last frame
@@ -42,13 +41,7 @@ pub struct Renderer {
     active: usize,
     /// Each pane's fit: layers with `pane` = 1 are drawn in a second pane, beside the first, fitted on their own.
     fits: Vec<Option<Fit>>,
-    /// The panes' relative widths, when they aren't equal.
-    pane_widths: Vec<f32>,
-    /// Each pane's place, `[x, y, width, height]` as fractions of the canvas from its top left, when set: panes
-    /// anywhere (a grid, say), not only side by side.
-    pane_layout: Vec<[f32; 4]>,
-    /// Groups of panes that turn and zoom together: each keeps its own fit, so each turns about its own center.
-    links: Vec<Vec<usize>>,
+    framing: Framing,
     fitted: u64,
     animation: Animation,
     frame: usize,
@@ -84,9 +77,7 @@ impl Renderer {
             cameras: Vec::new(),
             active: 0,
             fits: Vec::new(),
-            pane_widths: Vec::new(),
-            pane_layout: Vec::new(),
-            links: Vec::new(),
+            framing: Framing::default(),
             fitted: 0,
             animation: Animation { start: f64::NEG_INFINITY, fps: 30.0, looped: false },
             frame: 0,
@@ -230,6 +221,17 @@ impl Renderer {
         names.iter().for_each(|n| self.touch(n));
     }
 
+    pub fn configure(&mut self, framing: Framing) {
+        let grid = framing.grid;
+        self.framing = framing;
+        self.cameras.clear();
+        self.set_grid(grid);
+    }
+
+    pub fn space(&self, pane: usize) -> Space {
+        self.framing.space(pane)
+    }
+
     /// Show meshes' triangle grids (unless a layer sets its own `edges`).
     pub fn set_grid(&mut self, on: bool) {
         self.style.grid = on;
@@ -266,7 +268,7 @@ impl Renderer {
         if self.pointers.len() == 1 {
             self.active = self.pane_at(x, y).filter(|&i| i < self.cameras.len()).unwrap_or(0);
         }
-        self.cam().velocity = (0.0, 0.0);
+        self.cam().velocity = Vec2::ZERO;
         self.link();
         self.last_move = now;
     }
@@ -275,18 +277,23 @@ impl Renderer {
     pub fn pointer_move(&mut self, id: i32, x: f32, y: f32, now: f64) -> bool {
         let Some(i) = self.pointers.iter().position(|p| p.0 == id) else { return false };
         let (_, px, py) = self.pointers[i];
-        let (dx, dy) = (x - px, y - py);
+        let d = Vec2::new(x - px, y - py);
+        if let Some(moved) = &mut self.press {
+            *moved += d.x.abs() + d.y.abs();
+        }
+        if self.framing.locked {
+            self.pointers[i] = (id, x, y);
+            return false;
+        }
         if self.pointers.len() == 1 {
             let dt = (now - self.last_move).max(1.0) as f32;
-            let blend = (dt / 40.0).min(1.0); // smoothed velocity, in radians per ms
+            let blend = (dt / 40.0).min(1.0); // smoothed velocity, in CSS pixels per ms
+            let (pane, fit) = (self.pane_size(self.active), self.fits.get(self.active).copied().flatten());
             let camera = self.cam();
-            camera.turn(-dx * TURN_SPEED, dy * TURN_SPEED);
-            let v = camera.velocity;
-            camera.velocity =
-                (v.0 * (1.0 - blend) - dx * TURN_SPEED / dt * blend, v.1 * (1.0 - blend) + dy * TURN_SPEED / dt * blend);
-            if let Some(moved) = &mut self.press {
-                *moved += dx.abs() + dy.abs();
+            if let Some(fit) = fit {
+                camera.drag(d, pane, &fit);
             }
+            camera.velocity = camera.velocity * (1.0 - blend) + d / dt * blend;
         } else if self.pointers.len() == 2 {
             let (_, ox, oy) = self.pointers[1 - i];
             let (before, after) = ((px - ox).hypot(py - oy), (x - ox).hypot(y - oy));
@@ -309,19 +316,28 @@ impl Renderer {
         }
         let click = !cancelled && self.press.is_some_and(|moved| moved < CLICK_SLOP);
         if click || now - self.last_move > 60.0 || self.reduced_motion {
-            self.cam().velocity = (0.0, 0.0); // held still before letting go: no glide
+            self.cam().velocity = Vec2::ZERO; // held still before letting go: no glide
         }
         self.link();
         self.press = None;
         click
     }
 
-    /// Turn every pane's camera, by radians (from the keyboard).
+    /// Move every pane's camera from the keyboard, by radians of turn: 3D panes turn, 2D panes pan.
     pub fn turn_by(&mut self, dyaw: f32, dpitch: f32) {
-        for camera in &mut self.cameras {
-            camera.velocity = (0.0, 0.0);
-            camera.turn(dyaw, dpitch);
+        if self.framing.locked {
+            return;
         }
+        for pane in 0..self.cameras.len() {
+            let (size, fit) = (self.pane_size(pane), self.fits.get(pane).copied().flatten());
+            if let Some(fit) = fit {
+                self.cameras[pane].nudge(dyaw, dpitch, size.x / size.y.max(1.0), &fit);
+            }
+        }
+    }
+
+    pub fn spin(&mut self, angle: f32) {
+        self.cameras.iter_mut().for_each(|c| c.turn(angle, 0.0));
     }
 
     /// A pane's center, in CSS pixels from the canvas's top left (where the keyboard picks).
@@ -335,26 +351,12 @@ impl Renderer {
     }
 
     pub fn zoom_by(&mut self, factor: f32) {
+        if self.framing.locked {
+            return;
+        }
         for camera in &mut self.cameras {
             camera.zoom_by(factor);
         }
-    }
-
-    /// The panes' relative widths, `[2, 1]` for a first pane twice as wide as the second; empty for equal panes.
-    pub fn set_pane_widths(&mut self, widths: Vec<f32>) {
-        self.pane_widths = widths;
-    }
-
-    /// Each pane's place: `[x, y, width, height]` per pane, flattened, as fractions of the canvas from its top
-    /// left; empty for side by side. Panes it leaves out are drawn nowhere.
-    pub fn set_pane_layout(&mut self, rects: Vec<f32>) {
-        self.pane_layout = rects.chunks_exact(4).map(|r| [r[0], r[1], r[2], r[3]]).collect();
-    }
-
-    /// Groups of panes that turn and zoom together, flattened: each group its panes' indices, groups separated
-    /// by a negative number (`[1, 2, 3, -1, 4, 5]`). Each pane keeps its own fit, so each turns about its own center.
-    pub fn set_pane_links(&mut self, groups: Vec<f32>) {
-        self.links = groups.split(|g| *g < 0.0).map(|g| g.iter().map(|&i| i as usize).collect::<Vec<_>>()).filter(|g| g.len() > 1).collect();
     }
 
     /// How many frames the scene's animation has (1 for none).
@@ -383,13 +385,12 @@ impl Renderer {
         self.last_frame = now;
         let mut moving = false;
 
-        for camera in &mut self.cameras {
-            let (vy, vp) = camera.velocity;
-            if self.pointers.is_empty() && vy.abs() + vp.abs() > 2e-5 {
-                camera.turn(vy * dt, vp * dt);
-                let decay = (-dt / GLIDE).exp();
-                camera.velocity = (vy * decay, vp * decay);
-                moving = true;
+        if self.pointers.is_empty() && !self.framing.locked {
+            for pane in 0..self.cameras.len() {
+                let (size, fit) = (self.pane_size(pane), self.fits.get(pane).copied().flatten());
+                if let Some(fit) = fit {
+                    moving |= self.cameras[pane].glide(dt, size, &fit);
+                }
             }
         }
 
@@ -452,7 +453,7 @@ impl Renderer {
             gl.scissor(px, py, 1, 1); // only the pixel under the pointer is drawn
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-            gl.enable(glow::DEPTH_TEST);
+            depth_test(gl, view.space);
             for (i, layer) in self.layers.iter().enumerate() {
                 let default = matches!(layer.data.kind, Kind::Mesh | Kind::Points);
                 if pane_of(layer) == pane && layer.data.flag("pickable", default) && layer.data.flag("visible", true) {
@@ -497,7 +498,7 @@ impl Renderer {
         let shape = shape.into_iter().map(|s| s as usize).collect();
         let array = NdArray::new(data, shape).map_err(|e| format!("{layer}.{key}: {e}"))?;
         let l = self.layer_mut(layer).ok_or_else(|| format!("no layer {layer:?}"))?;
-        l.data.arrays.insert(key.into(), array);
+        l.data.set_array(key, array);
         self.touch(layer);
         Ok(())
     }
@@ -519,33 +520,28 @@ impl Renderer {
     fn refit(&mut self) {
         let scene: u64 = self.layers.iter().map(|l| l.data.version).sum::<u64>() + self.layers.len() as u64;
         let panes = self.layers.iter().map(pane_of).max().map_or(1, |p| p + 1);
-        if self.fits.len() == panes && self.fits.iter().all(Option::is_some) && scene == self.fitted {
+        if self.fits.len() == panes && self.cameras.len() == panes && self.fits.iter().all(Option::is_some) && scene == self.fitted {
             return;
         }
         self.fitted = scene;
         self.fits.resize(panes, None);
-        let start = self.camera.clone();
-        self.cameras.resize_with(panes, || start.clone());
+        while self.cameras.len() < panes {
+            let space = self.framing.space(self.cameras.len());
+            self.cameras.push(self.camera.clone().in_space(space));
+        }
+        self.cameras.truncate(panes);
         for (pane, slot) in self.fits.iter_mut().enumerate() {
             *slot = camera::fit(self.layers.iter().filter(|l| pane_of(l) == pane).map(|l| &l.data), *slot);
         }
     }
 
-    /// Pane i's rect in device pixels, GL's way: (left, bottom, width, height). The pane layout's, or else the
-    /// panes split the canvas side by side, by their widths.
     fn pane_rect(&self, i: usize) -> (i32, i32, i32, i32) {
-        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
-        if !self.pane_layout.is_empty() {
-            let Some(&[x, y, pw, ph]) = self.pane_layout.get(i) else { return (0, 0, 0, 0) };
-            let (x0, x1) = ((x * w).round() as i32, ((x + pw) * w).round() as i32);
-            let (top, bottom) = ((y * h).round() as i32, ((y + ph) * h).round() as i32);
-            return (x0, self.size.1 as i32 - bottom, x1 - x0, bottom - top);
-        }
-        let n = self.fits.len().max(1);
-        let weight = |k: usize| self.pane_widths.get(k).copied().filter(|w| *w > 0.0).unwrap_or(1.0);
-        let total: f32 = (0..n).map(weight).sum();
-        let edge = |k: usize| ((0..k).map(weight).sum::<f32>() / total * w).round() as i32;
-        (edge(i), 0, edge(i + 1) - edge(i), self.size.1 as i32)
+        self.framing.rect(i, self.fits.len(), self.size)
+    }
+
+    fn pane_size(&self, i: usize) -> Vec2 {
+        let (_, _, w, h) = self.pane_rect(i);
+        Vec2::new(w.max(1) as f32, h.max(1) as f32) / self.dpr
     }
 
     /// The pane under a point, in CSS pixels from the canvas's top left.
@@ -558,15 +554,14 @@ impl Renderer {
         })
     }
 
-    /// Give the panes linked to the active one its camera (turn, zoom, glide), so they move as one.
+    /// Give the panes linked to the active one, in the same space, its camera (turn or pan, zoom, glide), so they
+    /// move as one.
     fn link(&mut self) {
         let a = self.active;
         let Some(camera) = self.cameras.get(a).cloned() else { return };
-        for group in self.links.iter().filter(|g| g.contains(&a)) {
-            for &j in group {
-                if j != a && j < self.cameras.len() {
-                    self.cameras[j] = camera.clone();
-                }
+        for j in self.framing.linked(a).collect::<Vec<_>>() {
+            if self.cameras.get(j).is_some_and(|c| c.space == camera.space) {
+                self.cameras[j] = camera.clone();
             }
         }
     }
@@ -574,8 +569,9 @@ impl Renderer {
     fn view(&self, fit: Fit, pane: usize) -> View {
         let (_, _, pw, ph) = self.pane_rect(pane);
         let (pw, h) = (pw.max(1) as f32, ph.max(1) as f32);
-        let (view, proj) = self.cameras.get(pane).unwrap_or(&self.camera).matrices(pw / h);
-        View { model_view: view * fit.model(), proj, viewport: Vec2::new(pw, h), dpr: self.dpr, radius: fit.radius }
+        let camera = self.cameras.get(pane).unwrap_or(&self.camera);
+        let (view, proj) = camera.matrices(pw / h, &fit);
+        View { model_view: view * fit.model(), proj, viewport: Vec2::new(pw, h), dpr: self.dpr, radius: fit.radius, space: camera.space }
     }
 
     fn draw(&mut self) {
@@ -584,7 +580,6 @@ impl Renderer {
             gl.viewport(0, 0, self.size.0 as i32, self.size.1 as i32);
             gl.clear_color(0.0, 0.0, 0.0, 0.0);
             gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-            gl.enable(glow::DEPTH_TEST);
         }
         for pane in 0..self.fits.len() {
             let Some(fit) = self.fits[pane] else { continue };
@@ -592,10 +587,14 @@ impl Renderer {
             if pw <= 0 || ph <= 0 {
                 continue;
             }
-            unsafe { gl.viewport(x0, y0, pw, ph) };
             let view = self.view(fit, pane);
-            // see-through meshes (opacity below 1) last, so what they cover is drawn under them
-            let see_through = |l: &Layer| l.data.kind == Kind::Mesh && l.data.number("opacity", 1.0) < 1.0;
+            unsafe {
+                gl.viewport(x0, y0, pw, ph);
+                depth_test(gl, view.space);
+            }
+            // in 3D, see-through meshes (opacity below 1) last, so what they cover is drawn under them; in 2D,
+            // layers in their order, later ones over earlier ones
+            let see_through = |l: &Layer| view.space == Space::D3 && l.data.kind == Kind::Mesh && l.data.number("opacity", 1.0) < 1.0;
             for last in [false, true] {
                 for layer in self.layers.iter().filter(|l| pane_of(l) == pane && see_through(l) == last) {
                     if layer.data.flag("visible", true) {
@@ -635,5 +634,12 @@ impl Drop for Renderer {
 
 /// Which pane a layer is drawn in: its `pane` parameter, 0 (the first) by default.
 fn pane_of(layer: &Layer) -> usize {
-    layer.data.number("pane", 0.0).max(0.0) as usize
+    layer.data.pane()
+}
+
+unsafe fn depth_test(gl: &dyn Gl, space: Space) {
+    match space {
+        Space::D3 => gl.enable(glow::DEPTH_TEST),
+        Space::D2 => gl.disable(glow::DEPTH_TEST),
+    }
 }

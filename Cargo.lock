@@ -2761,6 +2761,7 @@ version = "0.1.0"
 dependencies = [
  "gif",
  "glam",
+ "miniz_oxide 0.8.9",
  "naga",
  "png",
  "serde",

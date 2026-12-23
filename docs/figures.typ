@@ -35,16 +35,18 @@ page's shaders:
   [`data-view`], [`-60,20`], [the starting camera: turn about the up axis, then tilt, in degrees; then, optionally, a scale (`-60,20,1.5` shows the scene half again as large, for a wide scene the fit leaves small)],
   [`data-pick`], [`click`], [when a pick reaches the widget: `click`, `hover` or `none`],
   [`data-flat`], [off], [flat shading for the `mesh` layer],
+  [`data-plane`], [off], [show the figure in 2D, the xy plane seen from above (#link("/widgets/#2d")[2D]): on for every pane, or a list of panes, `1,2`; a widget can say so too],
+  [`data-locked`], [off], [readers can't turn, pan or zoom the figure; clicks still pick],
   [`data-label`], [], [the figure's accessible description],
   [`data-credit`], [on], [a small "wgw" link in the corner; `"false"` hides it (or `.wgw-credit { display: none }`)],
 )
 
 = Interaction
 
-Drag to turn (it glides on), pinch or ctrl/cmd+scroll to zoom, double-click to reset. Plain scrolling scrolls
-the page, so figures never trap it.
+Drag to turn (it glides on), or, in a 2D pane, to move it; pinch or ctrl/cmd+scroll to zoom, double-click to reset.
+Plain scrolling scrolls the page, so figures never trap it. A locked figure doesn't move at all.
 
-From the keyboard, Tab to a figure: the arrow keys turn it (with shift, in small steps), + and - zoom, 0 resets, and
+From the keyboard, Tab to a figure: the arrow keys turn it, or move a 2D one (with shift, in small steps), + and - zoom, 0 resets, and
 Enter or space picks the point at the center of its first view, which a small ring marks while it's focused.
 
 = Files

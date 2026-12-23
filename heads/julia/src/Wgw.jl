@@ -101,12 +101,13 @@ pick(s::State) = isempty(s.picks) ? nothing : s.picks[end]
 # ---- figures
 
 """
-    Figure(scene, controls...; title, up, view, pick, height, fps, loop, grid, keep_picks, flat)
+    Figure(scene, controls...; title, up, view, pick, height, fps, loop, grid, keep_picks, flat, plane, locked)
 
 A figure. `scene` is a .wgw file's path or bytes (a widget, or a mesh); its layers (a Dict by name, or one layer);
 or a function of a State returning them, called again whenever a control moves or a point is picked. `controls`
 are name => Slider or name => true/false (a checkbox). up is "x", "y" or "z"; view is (turn, tilt) in degrees, or
-(turn, tilt, scale); pick is "click", "hover" or "none"; height is in CSS pixels.
+(turn, tilt, scale); pick is "click", "hover" or "none"; height is in CSS pixels. plane shows the figure in 2D, the
+xy plane seen from above (true, or a vector of panes, from 0); locked keeps readers from turning, panning or zooming.
 """
 mutable struct Figure
     scene::Any
@@ -120,14 +121,16 @@ mutable struct Figure
 end
 
 function Figure(scene, controls::Pair...; title = "wgw", up = "z", view = (-60, 20), pick = "click", height = 420,
-                fps = 30, loop = true, grid = false, keep_picks = false, flat = false)
+                fps = 30, loop = true, grid = false, keep_picks = false, flat = false, plane = false,
+                locked = false)
     if scene isa AbstractString
         title, scene = basename(scene), read(scene)
     end
     controls = Pair{String,Any}[string(k) => c for (k, c) in controls]
     setup = Dict{String,Any}("controls" => Dict(k => c isa Slider ? c.spec : Bool(c) for (k, c) in controls),
         "frames" => 1, "fps" => fps, "loop" => loop, "grid" => grid, "keepPicks" => keep_picks)
-    options = Dict{String,Any}("up" => up, "view" => collect(view), "pick" => pick, "flat" => flat)
+    options = Dict{String,Any}("up" => up, "view" => collect(view), "pick" => pick, "flat" => flat,
+        "plane" => plane isa Bool ? plane : collect(Int, plane), "locked" => locked)
     Figure(scene, controls, title, options, setup, height, Dict(), Base.Event())
 end
 
@@ -178,7 +181,8 @@ function savefig(fig::Figure, path; width = 800, height = fig.height, scale = 2,
         "scene", encode(fig.scene)
     end
     figure = Dict("width" => width, "height" => height, "scale" => scale, "background" => background,
-                  "up" => fig.options["up"], "view" => fig.options["view"], "flat" => fig.options["flat"])
+                  "up" => fig.options["up"], "view" => fig.options["view"], "flat" => fig.options["flat"],
+                  "plane" => fig.options["plane"], "locked" => fig.options["locked"])
     video = Dict(k => v for (k, v) in ("fps" => fps, "frames" => frames, "seconds" => seconds, "spin" => spin) if v !== nothing)
     w = window(true)
     request = lock(() -> w.next += 1, w.lock)

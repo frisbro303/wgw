@@ -12,7 +12,7 @@
 //!       each scene is asked of the head
 //!   {"type": "scene", "request"}              the patch asked for, as the body
 //!   {"type": "error", "request", "message"}   the head couldn't make it
-//!   {"type": "save", "request", "path", "figure": {width, height, scale, up, view, flat, background},
+//!   {"type": "save", "request", "path", "figure": {width, height, scale, up, view, flat, plane, locked, background},
 //!    "video": {fps, frames, seconds, spin}, "controls", "setup", "body": "src" | "scene"}
 //!       save the figure as an image (.png) or a video (.gif, .apng; .mp4, .webm, .mov by ffmpeg), headless, by
 //!       wgw-headless. The body is the .wgw file, or the patch to draw.
@@ -21,6 +21,7 @@
 //!   scene <request> <id>                       a callback figure's scene, for the state in the body, a line each:
 //!                                                control <value> <name>     a number, or true or false
 //!                                                pick <vertex> <frame> <x> <y> <z> <layer>   the latest last
+//!                                                frame <k>                  a live figure's frame
 //!   closed <id>                                its window was closed
 //!   saved <request>                            the figure was saved
 //!   failed <request> <message>                 it couldn't be
@@ -304,7 +305,8 @@ fn save(header: &Value, body: &[u8]) -> Result<(), String> {
     wgw_headless::save(std::path::Path::new(path), figure, &video, source, &header["controls"])
 }
 
-/// The page's state ({controls, picks}) as lines: `control <value> <name>`, `pick <vertex> <frame> <x> <y> <z> <layer>`.
+/// The page's state ({controls, picks, frame}) as lines: `control <value> <name>`, `pick <vertex> <frame> <x> <y> <z>
+/// <layer>`, and `frame <k>` for a live figure.
 fn state_lines(state: &Value) -> String {
     let mut out = String::new();
     for (name, value) in state["controls"].as_object().into_iter().flatten() {
@@ -313,6 +315,9 @@ fn state_lines(state: &Value) -> String {
     for p in state["picks"].as_array().into_iter().flatten() {
         let at = |i: usize| p["point"][i].as_f64().map_or("nan".to_string(), |x| x.to_string());
         out += &format!("pick {} {} {} {} {} {}\n", p["vertex"], p["frame"].as_u64().unwrap_or(0), at(0), at(1), at(2), p["layer"].as_str().unwrap_or(""));
+    }
+    if let Some(frame) = state["frame"].as_u64() {
+        out += &format!("frame {frame}\n");
     }
     out
 }

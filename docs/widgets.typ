@@ -105,6 +105,32 @@ The page shows one frame as soon as it's built, while the rest are: frame 0 at t
 frame on screen as a control moves, so the figure changes in place. If the control moves again before the frames
 are done, they're dropped for the newer state's.
 
+`Setup::live()` makes a live figure instead: `scene` is asked for one frame after another for as long as the
+figure shows, `state.frame` counting up from 0 (at `fps` at most), and each is drawn as it comes. A control moving
+or a pick doesn't start the count again, so a widget that keeps its own state between calls (in a `RefCell`, say)
+can step a simulation on, endlessly, taking the controls as they are now.
+
+= 2D <2d>
+
+`Setup::plane()` makes a figure 2D: every pane looks straight down at the xy plane, x to the right and y up,
+without perspective, fitted to its layers' bounding box. A drag pans it rather than turning it, and the arrow keys
+move it. Layers are drawn in their order, later ones over earlier ones, and unlit, so colors are as given; a layer
+can still ask for light with `.lit(true)`. Layers take `[f32; 2]` points as well as `[f32; 3]`:
+
+```rust
+Scene::new()
+    .layer("disc", Mesh::new(&self.disc, &self.triangles).values(u))
+    .layer("path", Lines::new(&self.path).color("var(--link)"))
+    .layer("here", Points::new([[x, y]]))
+```
+
+`Setup::plane_pane(1)` makes only pane 1 2D: a surface in 3D beside a plot of it, say. Panes linked together move
+together only if they're in the same space. `Setup::locked()` keeps readers from moving the view at all, for a
+diagram meant to be seen as it's laid out; clicks still pick and the controls still work.
+
+`Scene::set("t", 0.0)` sets a control from the scene: the figure moves the slider (or checkbox) and asks for the
+scene again with it, so a reset button can put the sliders back.
+
 = Panes
 
 Layers with `.pane(1)` are drawn in a second view beside the first, with its own camera and fit;

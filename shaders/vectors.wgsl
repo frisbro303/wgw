@@ -9,6 +9,7 @@ struct Uniforms {
   uWidth: f32,
   uLayer: u32,
   uLift: f32,
+  uLit: i32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -55,7 +56,9 @@ fn vs(@location(0) aCorner: vec3<f32>, @location(1) aOrigin: vec3<f32>, @locatio
 
 @fragment
 fn fs(in: Varyings) -> @location(0) vec4<f32> {
-  return vec4<f32>(shade(colormap(in.value, u.uRange), normalize(in.normal), in.pos), 1.0);
+  let base = colormap(in.value, u.uRange);
+  if (u.uLit == 0) { return vec4<f32>(base, 1.0); }
+  return vec4<f32>(shade(base, normalize(in.normal), in.pos), 1.0);
 }
 
 @fragment

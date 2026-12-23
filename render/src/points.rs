@@ -56,7 +56,8 @@ impl Primitive for Points {
         p.mat4(gl, "uModelView", &view.model_view);
         p.mat4(gl, "uProj", &view.proj);
         p.f1(gl, "uSize", data.number("size", 6.0) as f32 * view.dpr);
-        p.f1(gl, "uLift", data.number("lift", 0.02) as f32);
+        p.f1(gl, "uLift", view.lift(data, 0.02));
+        p.i1(gl, "uLit", view.lit(data) as i32);
         p.f2(gl, "uViewport", view.viewport.x, view.viewport.y);
         let range = data.range();
         p.f2(gl, "uRange", range.x, range.y);
@@ -75,7 +76,7 @@ impl Primitive for Points {
         p.mat4(gl, "uModelView", &view.model_view);
         p.mat4(gl, "uProj", &view.proj);
         p.f1(gl, "uSize", data.number("size", 6.0) as f32 * view.dpr);
-        p.f1(gl, "uLift", data.number("lift", 0.02) as f32);
+        p.f1(gl, "uLift", view.lift(data, 0.02));
         p.f2(gl, "uViewport", view.viewport.x, view.viewport.y);
         p.u1(gl, "uLayer", layer);
         unsafe {

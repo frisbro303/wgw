@@ -1,4 +1,5 @@
-// Points: each an instanced square, uSize device pixels across, cut to a disc and shaded as a little sphere.
+// Points: each an instanced square, uSize device pixels across, cut to a disc and shaded as a little sphere (or,
+// unlit, a flat dot).
 
 struct Uniforms {
   uModelView: mat4x4<f32>,
@@ -8,6 +9,7 @@ struct Uniforms {
   uSize: f32,
   uLift: f32,
   uLayer: u32,
+  uLit: i32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -40,7 +42,8 @@ fn vs(@location(0) aPos: vec3<f32>, @location(2) aValue: f32,
 fn fs(in: Varyings) -> @location(0) vec4<f32> {
   let r2 = dot(in.corner, in.corner);
   let n = vec3<f32>(in.corner, sqrt(max(1.0 - r2, 0.0)));
-  let color = vec4<f32>(shade(colormap(in.value, u.uRange), n, vec3<f32>(0.0, 0.0, -1.0)), 1.0);  // seen from the camera, in front of it
+  let base = colormap(in.value, u.uRange);
+  let color = vec4<f32>(select(base, shade(base, n, vec3<f32>(0.0, 0.0, -1.0)), u.uLit != 0), 1.0);  // seen from the camera, in front of it
   if (r2 > 1.0) { discard; }
   return color;
 }

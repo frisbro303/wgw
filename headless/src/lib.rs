@@ -6,6 +6,7 @@
 //! Optional, so a host that only wants stills (tdg's Typst plugin, which runs widgets itself) stays small:
 //!   video    animated PNG and GIF files, and other video formats by ffmpeg (video.rs)
 //!   widgets  running a widget's WebAssembly module to draw it, as the page does (widget.rs)
+//!   vector   experimental .pdf and .svg stills (vector/)
 
 mod css;
 pub mod soft;
@@ -13,6 +14,8 @@ pub mod soft;
 pub mod video;
 #[cfg(feature = "widgets")]
 pub mod widget;
+#[cfg(feature = "vector")] // vector: experimental .pdf and .svg stills, all in vector/
+mod vector;
 
 use std::collections::HashMap;
 
@@ -21,6 +24,7 @@ use serde_json::Value;
 use wgw_render::Renderer;
 use wgw_scene::array::Data;
 use wgw_scene::layer::Style;
+use wgw_scene::framing::{Framing, Planes};
 use wgw_scene::{mesh_file, patch};
 
 /// A figure: what the page reads from a figure's data- attributes, its size, and the site's CSS for its colors.
@@ -33,6 +37,10 @@ pub struct Figure {
     pub view: Option<Vec<f32>>,
     #[serde(default)]
     pub flat: bool,
+    #[serde(default)]
+    pub plane: Value,
+    #[serde(default)]
+    pub locked: bool,
     /// The figure's size in CSS pixels, and how many image pixels to each (2 by default).
     pub width: f32,
     pub height: f32,
@@ -44,6 +52,10 @@ pub struct Figure {
     /// A CSS color behind the figure; transparent if none.
     #[serde(default)]
     pub background: Option<String>,
+    /// vector: trim a .pdf or .svg to what's drawn, keeping this margin (CSS pixels).
+    #[cfg(feature = "vector")]
+    #[serde(default)]
+    pub crop: Option<f32>,
 }
 
 /// A video: frames per second, and how many frames (by default, an animation's, or `seconds` of a turn); a
@@ -134,6 +146,8 @@ pub fn save(path: &std::path::Path, figure: Figure, video: &Video, source: Sourc
     let _ = controls;
     let bytes = match ext.as_str() {
         "png" => png(&figure, mesh, setup, scene)?,
+        #[cfg(feature = "vector")] // vector
+        "pdf" | "svg" => vector::file(&ext, &figure, mesh, setup, scene)?,
         "apng" | "gif" | "mp4" | "webm" | "mov" | "mkv" => {
             #[cfg(feature = "video")]
             {
@@ -181,7 +195,7 @@ pub fn video(figure: &Figure, mesh: &[u8], setup: &[u8], scene: &[u8], video: &V
     let mut out = Vec::with_capacity(frames);
     for k in 0..frames {
         if k > 0 {
-            stage.renderer.turn_by(spin / frames as f32, 0.0);
+            stage.renderer.spin(spin / frames as f32);
         }
         out.push(stage.shoot(k as f64 * 1000.0 / fps + 0.5)?);
     }
@@ -190,30 +204,21 @@ pub fn video(figure: &Figure, mesh: &[u8], setup: &[u8], scene: &[u8], video: &V
 
 fn stage(figure: &Figure, mesh: &[u8], setup: &[u8], scene: &[u8]) -> Result<Stage, String> {
     let vars = css::variables(&figure.css);
-    let setup: Value = if setup.is_empty() { Value::Null } else { serde_json::from_slice(setup).map_err(|e| format!("the widget's setup: {e}"))? };
-    let grid = match &setup["grid"] {
-        Value::Bool(b) => *b,
-        Value::Object(o) => o.get("toggle").and_then(Value::as_bool).unwrap_or(false),
-        _ => false,
-    };
-    let panes: Vec<f32> = setup["panes"].as_array().map(|p| p.iter().filter_map(|w| w.as_f64().map(|w| w as f32)).collect()).unwrap_or_default();
+    let setup = setup_json(setup)?;
+    let framing = framing(figure, &setup);
 
     let dpr = figure.scale.unwrap_or(2.0);
     let (width, height) = ((figure.width * dpr).round() as u32, (figure.height * dpr).round() as u32);
     let gl = soft::SoftGl::new(width as usize, height as usize);
     let mut r = Renderer::new(Box::new(gl.clone()))?;
 
-    let style = page_style(&vars, grid);
+    let style = page_style(&vars, framing.grid);
     let flat = |s: &[[f32; 4]]| s.iter().flatten().copied().collect::<Vec<f32>>();
     r.set_style(flat(&style.colormap), style.accent.to_vec(), style.edge.to_vec());
-    r.set_grid(grid);
     let view = figure.view.clone().unwrap_or_default();
     let at = |i: usize, d: f32| view.get(i).copied().unwrap_or(d);
     r.set_options(figure.up.as_deref().unwrap_or("z"), at(0, -60.0), at(1, 20.0), at(2, 1.0), true);
-    r.set_pane_widths(panes);
-    let numbers = |v: &Value| v.as_array().map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect::<Vec<f32>>()).unwrap_or_default();
-    r.set_pane_layout(setup["layout"].as_array().map(|rects| rects.iter().flat_map(numbers).collect()).unwrap_or_default());
-    r.set_pane_links(setup["links"].as_array().map(|g| g.iter().flat_map(|g| { let mut v = numbers(g); v.push(-1.0); v }).collect()).unwrap_or_default());
+    r.configure(framing);
     if !mesh.is_empty() {
         let format = if mesh.starts_with(b"WGW1") { "wgw" } else { "obj" };
         r.set_mesh_file("mesh", &mesh_file::parse(mesh, format)?)?;
@@ -227,6 +232,20 @@ fn stage(figure: &Figure, mesh: &[u8], setup: &[u8], scene: &[u8]) -> Result<Sta
     let background = figure.background.as_deref().and_then(|c| css::color(&css::substitute(c, &vars), &vars));
     let fps = setup["fps"].as_f64().unwrap_or(30.0);
     Ok(Stage { renderer: r, gl, width, height, dpr, background, fps })
+}
+
+fn setup_json(setup: &[u8]) -> Result<Value, String> {
+    if setup.is_empty() {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(setup).map_err(|e| format!("the widget's setup: {e}"))
+}
+
+fn framing(figure: &Figure, setup: &Value) -> Framing {
+    let mut framing = Framing::from_setup(setup);
+    framing.planes = std::mem::take(&mut framing.planes).union(Planes::parse(&figure.plane));
+    framing.locked |= figure.locked;
+    framing
 }
 
 /// An image as a PNG.

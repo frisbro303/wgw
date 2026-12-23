@@ -71,6 +71,7 @@ const STYLE = `
 .wgw{position:relative}
 .wgw canvas{display:block;width:100%;height:var(--wgw-height,420px);touch-action:none;cursor:grab;outline:none}
 .wgw canvas.dragging{cursor:grabbing}
+.wgw canvas.wgw-locked{cursor:default;touch-action:auto}
 .wgw canvas:focus-visible{outline:2px solid var(--wgw-control,currentColor);outline-offset:2px}
 .wgw-aim{position:absolute;display:none;width:12px;height:12px;margin:-7px 0 0 -7px;border:1.5px solid var(--wgw-control,currentColor);border-radius:50%;opacity:.7;pointer-events:none}
 .wgw canvas:focus-visible~.wgw-aim{display:block}
@@ -127,6 +128,16 @@ const parseView = (text) => {
   const view = (text || "").split(",").map((x) => Number(x.trim().replace("\u2212", "-")));
   return (view.length === 2 || view.length === 3) && view.every(Number.isFinite) ? view : [-60, 20];
 };
+const parsePlane = (text) => {
+  if (text === undefined || text === "false") return false;
+  const t = text.trim();
+  if (t === "" || t === "true") return true;
+  const panes = t.split(",").map(Number).filter(Number.isInteger);
+  return panes.length ? panes : false;
+};
+const planes = (a, b) => (a === true || b === true ? true : [...new Set([...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])])]);
+const LABEL_3D = "Interactive 3D figure: drag or use the arrow keys to turn, pinch, ctrl+scroll or + and - to zoom, Enter to pick the point at the center";
+const LABEL_2D = "Interactive figure: drag or use the arrow keys to move it, pinch, ctrl+scroll or + and - to zoom, Enter to pick the point at the center";
 // How far along a slider is, for the filled part of its track.
 const fill = (input) => input.style.setProperty("--fill", `${((input.value - input.min) / (input.max - input.min)) * 100}%`);
 
@@ -141,6 +152,8 @@ export class Viewer {
       pick: options.pick ?? d.pick ?? "click",
       fps: +(options.fps ?? d.fps ?? 30),
       flat: options.flat ?? flag(d.flat),
+      plane: options.plane ?? parsePlane(d.plane),
+      locked: options.locked ?? flag(d.locked),
       credit: options.credit ?? d.credit !== "false",
       widget: options.widget,
     };
@@ -149,7 +162,7 @@ export class Viewer {
 
     this.canvas = document.createElement("canvas");
     this.canvas.setAttribute("role", "img");
-    this.canvas.setAttribute("aria-label", d.label || "Interactive 3D figure: drag or use the arrow keys to turn, pinch, ctrl+scroll or + and - to zoom, Enter to pick the point at the center");
+    this.canvas.setAttribute("aria-label", d.label || LABEL_3D);
     this.canvas.tabIndex = 0;
     this.aim = Object.assign(document.createElement("div"), { className: "wgw-aim" });  // where Enter picks
     this.statusEl = Object.assign(document.createElement("div"), { className: "wgw-status", textContent: "loading…" });
@@ -185,6 +198,7 @@ export class Viewer {
       return this.fail(err);
     }
     this.core.set_options(this.options.up, this.options.view[0], this.options.view[1], this.options.view[2] ?? 1, REDUCED_MOTION.matches);
+    this.configure({});
     this.restyle();
     this.listen();
     if (shared.lost) this.status(RESET);
@@ -276,6 +290,10 @@ export class Viewer {
   apply(patch, animate) {
     if (!patch || !this.core) return;
     const core = this.core;
+    if (patch.controls && Object.keys(patch.controls).length) {  // controls the scene sets: move them, then redraw
+      for (const [name, value] of Object.entries(patch.controls)) this.setters?.[name]?.(value);
+      setTimeout(() => this.update(false));
+    }
     if (typeof patch.text === "string") {  // a line of text under the figure, beside its controls
       if (!this.textEl) this.textEl = this.controlsEl.appendChild(Object.assign(document.createElement("output"), { className: "wgw-text" }));
       this.textEl.textContent = patch.text;
@@ -315,6 +333,7 @@ export class Viewer {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    clearTimeout(this.liveTimer);
     this.observers?.forEach((o) => o.disconnect());
     this.widget?.terminate();
     this.widget = null;
@@ -374,7 +393,7 @@ export class Viewer {
     canvas.addEventListener("pointerdown", (e) => {
       canvas.setPointerCapture(e.pointerId);
       core.pointer_down(e.pointerId, ...at(e), performance.now());
-      canvas.classList.add("dragging");
+      if (!this.locked) canvas.classList.add("dragging");
     });
     canvas.addEventListener("pointermove", (e) => {
       if (core.pointer_move(e.pointerId, ...at(e), performance.now())) this.requestRender();
@@ -391,7 +410,7 @@ export class Viewer {
     // Plain scrolling scrolls the page; a trackpad pinch (ctrl+wheel to the browser) or ctrl/cmd+scroll zooms. A
     // widget whose setup asks for it (wheelZoom) zooms on plain scrolling too.
     canvas.addEventListener("wheel", (e) => {
-      if (!e.ctrlKey && !e.metaKey && !this.wheelZoom) return;
+      if (this.locked || (!e.ctrlKey && !e.metaKey && !this.wheelZoom)) return;
       e.preventDefault();
       core.zoom_by(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.01)));
       this.requestRender();
@@ -439,22 +458,29 @@ export class Viewer {
   useWidget(widget) {
     this.widget = widget;
     const info = widget.setup;
-    this.frames = Math.max(1, info.frames || 1);
+    this.live = !!info.live;  // asked for frame after frame, each drawn as it comes
+    this.tick = 0;
+    this.frames = this.live ? 1 : Math.max(1, info.frames || 1);
     this.fps = info.fps;
     this.loop = info.loop;
     this.keepPicks = !!info.keepPicks;
     const toggle = info.grid && typeof info.grid === "object";
-    this.core.set_grid(toggle ? !!info.grid.toggle : !!info.grid);
-    if (info.panes) this.core.set_pane_widths(Float32Array.from(info.panes));
     this.wheelZoom = !!info.wheelZoom;
-    if (info.layout) this.core.set_pane_layout(Float32Array.from(info.layout.flat()));  // [[x, y, w, h], ...]
-    if (info.links) this.core.set_pane_links(Float32Array.from(info.links.flatMap((g) => [...g, -1])));  // [[1, 2], ...]
+    this.configure(info);
     if (info.picked != null) this.picks = [{ vertex: info.picked, layer: "mesh", point: null, frame: 0 }];  // its starting pick
     this.under = info.under || null;  // {control: pane}: controls set under their pane, in columns as wide as the panes
     this.paneWidths = info.panes || null;
     this.buildControls(controlInputs({ ...info.controls, ...(toggle ? { grid: !!info.grid.toggle } : {}) }));
     this.revealWhenIdle = true;  // once its first scene is drawn
     this.update(true);
+  }
+
+  configure(info) {
+    const plane = planes(info.plane, this.options.plane);
+    this.locked = !!(info.locked || this.options.locked);
+    this.core.configure(JSON.stringify({ ...info, plane, locked: this.locked }));
+    this.canvas.classList.toggle("wgw-locked", this.locked);
+    if (!this.el.dataset.label) this.canvas.setAttribute("aria-label", this.locked ? "Figure" : plane === true ? LABEL_2D : LABEL_3D);
   }
 
   // Where a control goes: under its pane, when the widget says so (a column per side-by-side pane, controls stacked),
@@ -473,6 +499,7 @@ export class Viewer {
   }
 
   buildControls(spec) {
+    this.setters = {};
     for (const [name, c] of Object.entries(spec)) {
       if (c.type === "button") {  // a push button: the widget gets how many times it has been pressed
         const button = Object.assign(document.createElement("button"), { type: "button", textContent: name });
@@ -498,6 +525,13 @@ export class Viewer {
         fill(input);
         label.append(name, input, output);
       }
+      if (!viewer) {  // a scene can set this control (Scene::set): move it as if the reader had
+        this.setters[name] = (value) => {
+          if (input.type === "checkbox") input.checked = !!value;
+          else { input.value = c.log ? Math.log10(value) : value; output.textContent = show(value); fill(input); }
+          this.controls[name] = input.type === "checkbox" ? input.checked : actual(+input.value);
+        };
+      }
       input.addEventListener("input", () => {
         const value = input.type === "checkbox" ? input.checked : actual(+input.value);
         if (viewer) { this.core.set_grid(value); this.requestRender(); return; }
@@ -518,6 +552,17 @@ export class Viewer {
     else if (this.frames > 1) this.widget?.cancel();
   }
 
+  // A live widget's next frame, at most fps a second: one waits at a time, and a control moving meanwhile is just
+  // a frame sooner.
+  nextTick(started) {
+    if (this.liveTimer || this.destroyed) return;
+    const delay = Math.max(0, 1000 / (this.fps || 30) - (performance.now() - started));
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = null;
+      this.update(false);
+    }, delay);
+  }
+
   async flush() {
     if (!this.wanted || !this.widget) return;
     const { animate } = this.wanted;
@@ -528,7 +573,8 @@ export class Viewer {
       // changes in place. A loop carries on where it is (a click adds to it), so that's the frame on screen; one
       // played once starts again from the start when animated (on a pick), and otherwise stays on the frame shown.
       const first = animate && !this.loop ? 0 : this.core.current_frame();
-      const state = { controls: { ...this.controls }, picks: this.picks };
+      const state = { controls: { ...this.controls }, picks: this.picks, ...(this.live ? { frame: this.tick } : {}) };
+      const started = performance.now();
       const patch = await this.widget.scene(state, this.frames, first, (one) => {
         if (this.destroyed) return;
         this.apply(one, false);
@@ -537,6 +583,10 @@ export class Viewer {
       if (patch) {
         if (this.statusEl.textContent.startsWith("error")) this.status("");  // the widget's working again
         this.apply(patch, animate);
+        if (this.live) {
+          this.tick++;
+          this.nextTick(started);
+        }
       } else this.wanted = { animate: animate || this.wanted?.animate };  // cancelled: what's wanted now, still
     } catch (err) {
       this.fail(err);

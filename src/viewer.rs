@@ -129,14 +129,10 @@ impl Viewer {
     pub fn zoom_by(&mut self, factor: f32) {
         self.0.zoom_by(factor)
     }
-    pub fn set_pane_widths(&mut self, widths: Vec<f32>) {
-        self.0.set_pane_widths(widths)
-    }
-    pub fn set_pane_layout(&mut self, rects: Vec<f32>) {
-        self.0.set_pane_layout(rects)
-    }
-    pub fn set_pane_links(&mut self, groups: Vec<f32>) {
-        self.0.set_pane_links(groups)
+    pub fn configure(&mut self, setup: &str) -> Result<(), JsValue> {
+        let setup: serde_json::Value = serde_json::from_str(setup).map_err(|e| js(e.to_string()))?;
+        self.0.configure(wgw_scene::framing::Framing::from_setup(&setup));
+        Ok(())
     }
     pub fn current_frame(&self) -> u32 {
         self.0.current_frame()

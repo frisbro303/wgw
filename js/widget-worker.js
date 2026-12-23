@@ -26,7 +26,7 @@ async function scene(m) {
     let since = performance.now();
     for (const k of order) {
       if (jobs.get(m.widget) !== token) return self.postMessage({ id: m.id, result: null });  // cancelled
-      patches[k] = decodePatch(widget.scene(k === 0 ? m.mesh : null, { ...m.state, frame: k }));
+      patches[k] = decodePatch(widget.scene(k === 0 ? m.mesh : null, { ...m.state, frame: (m.state.frame | 0) + k }));
       if (k === first && frames > 1) self.postMessage({ id: m.id, partial: patches[k] });  // copied: it's stacked too
       if (performance.now() - since > 8) {
         await pause();

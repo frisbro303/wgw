@@ -120,17 +120,20 @@ impl<'a> Figure<'a> {
         Figure { source, title: "wgw".into(), options: json!({ "up": "z", "view": [-60, 20], "pick": "click" }), height: 420 }
     }
 
-    /// A widget, run here: its setup (controls, frames) as it says, and its scene for each state.
+    /// A widget, run here: its setup (controls, frames) as it says, and its scene for each state. A live widget
+    /// (`Setup::live`) is asked for one frame at a time, the window's count.
     pub fn widget<W: Widget + 'a>(widget: W) -> Self {
         let setup: Value = serde_json::from_slice(&runtime::setup(&widget)).unwrap_or(json!({}));
-        let frames = setup["frames"].as_u64().unwrap_or(1).max(1);
+        let live = setup["live"].as_bool().unwrap_or(false);
+        let frames = if live { 1 } else { setup["frames"].as_u64().unwrap_or(1).max(1) };
         Figure::new(Source::Widget {
             setup,
             scene: Box::new(move |state: &[u8]| {
                 let mut state: Value = serde_json::from_slice(state).map_err(|e| e.to_string())?;
+                let first = state["frame"].as_u64().unwrap_or(0);
                 let patches = (0..frames)
                     .map(|k| {
-                        state["frame"] = json!(k);
+                        state["frame"] = json!(first + k);
                         runtime::scene(&widget, state.to_string().as_bytes()).and_then(|bytes| patch::decode(&bytes))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
@@ -169,6 +172,14 @@ impl<'a> Figure<'a> {
         self.options["pick"] = json!(when);
         self
     }
+    pub fn plane(mut self) -> Self {
+        self.options["plane"] = json!(true);
+        self
+    }
+    pub fn locked(mut self) -> Self {
+        self.options["locked"] = json!(true);
+        self
+    }
     /// The figure's height, in CSS pixels.
     pub fn height(mut self, px: u32) -> Self {
         self.height = px;
@@ -188,7 +199,8 @@ impl<'a> Figure<'a> {
             }
         };
         let figure = json!({ "width": how.width, "height": how.height.unwrap_or(self.height as f64), "scale": how.scale,
-            "background": how.background, "up": self.options["up"], "view": self.options["view"], "flat": false });
+            "background": how.background, "up": self.options["up"], "view": self.options["view"], "flat": false,
+            "plane": self.options["plane"], "locked": self.options["locked"] });
         let video = json!({ "fps": how.fps, "frames": how.frames, "seconds": how.seconds, "spin": how.spin });
         let mut child = spawn(&["--serve"])?;
         let mut to = child.stdin.take().unwrap();
@@ -245,10 +257,10 @@ impl<'a> Figure<'a> {
     }
 }
 
-/// wgw-window's state lines (`control <value> <name>`, `pick <vertex> <frame> <x> <y> <z> <layer>`) as the JSON a
-/// widget reads.
+/// wgw-window's state lines (`control <value> <name>`, `pick <vertex> <frame> <x> <y> <z> <layer>`, `frame <k>`) as
+/// the JSON a widget reads.
 fn state_json(lines: &str) -> Value {
-    let (mut controls, mut picks) = (serde_json::Map::new(), Vec::new());
+    let (mut controls, mut picks, mut frame) = (serde_json::Map::new(), Vec::new(), 0u64);
     for line in lines.lines() {
         let word: Vec<&str> = line.splitn(7, ' ').collect();
         match word[..] {
@@ -259,10 +271,11 @@ fn state_json(lines: &str) -> Value {
                 let n = |s: &str| s.parse::<f64>().ok();
                 picks.push(json!({ "vertex": n(vertex), "frame": n(frame), "point": [n(x), n(y), n(z)], "layer": layer }));
             }
+            ["frame", k] => frame = k.parse().unwrap_or(0),
             _ => {}
         }
     }
-    json!({ "controls": controls, "picks": picks })
+    json!({ "controls": controls, "picks": picks, "frame": frame })
 }
 
 fn write_frame(to: &mut impl Write, header: &Value, body: &[u8]) -> io::Result<()> {

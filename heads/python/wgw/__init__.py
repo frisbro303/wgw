@@ -34,9 +34,9 @@ INTS = ("faces", "segments")  # stored as uint32; every other array as float32
 PROTOCOL = "1"  # what this head speaks to wgw-window (docs/heads.typ)
 
 # Each kind's parameters (besides values and range), as wgw's reference lists them.
-COMMON = {"color", "colors", "min", "max", "visible", "pickable", "pane"}
+COMMON = {"color", "colors", "min", "max", "visible", "pickable", "pane", "lit"}
 PARAMS = {
-    "mesh": COMMON | {"flat", "edges", "edge_color", "opacity"},
+    "mesh": COMMON | {"flat", "edges", "edge_color", "opacity", "outline", "outline_color", "outline_smooth"},  # outline*: vector output
     "points": COMMON | {"size", "lift"},
     "lines": COMMON | {"width", "closed"},
     "vectors": COMMON | {"scale", "width", "lift"},
@@ -70,9 +70,9 @@ class Layer:
         def fail(text):
             raise ValueError(f"{self.type}: {text}")
         v = self.arrays["vertices"]
-        if v.ndim not in (2, 3) or v.shape[-1] != 3:
-            fail(f"vertices are (n, 3), or (frames, n, 3) for an animation, not {v.shape}")
-        n = v.shape[-2]
+        if v.ndim not in (2, 3) or v.shape[-1] not in (2, 3):
+            fail(f"vertices are (n, 3) or (n, 2), or (frames, n, 3) for an animation, not {v.shape}")
+        n, d = v.shape[-2], v.shape[-1]
         for key, a in self.arrays.items():
             if key in INTS:
                 width = 3 if key == "faces" else 2
@@ -82,8 +82,8 @@ class Layer:
                     fail(f"{key} are vertex indices, whole numbers")
                 if a.size and (a.min() < 0 or a.max() >= n):
                     fail(f"{key} index the {n} vertices from 0, so 0 to {n - 1}, not {a.min()} to {a.max()}")
-            elif key == "vectors" and a.shape[-2:] != (n, 3):
-                fail(f"vectors are one per origin, ({n}, 3), not {a.shape}")
+            elif key == "vectors" and a.shape[-2:] != (n, d):
+                fail(f"vectors are one per origin, ({n}, {d}), not {a.shape}")
             elif key == "values" and (a.ndim not in (1, 2) or a.shape[-1] != n):
                 fail(f"values are one per vertex, ({n},), or (frames, {n}) for an animation, not {a.shape}")
 
@@ -244,11 +244,14 @@ class Figure:
     picked: a vertex of the layer "mesh" picked from the start. keep_picks: keep every pick, not only the latest.
     panes: the views' relative widths, such as (2, 1), for layers with pane=1.
     flat: flat shading for the layer "mesh".
+    plane: show the figure in 2D, the xy plane seen from above, panned rather than turned: True for every pane, or
+        a list of panes.
+    locked: readers can't turn, pan or zoom the figure.
     """
 
     def __init__(self, scene, controls=None, *, title="wgw", up="z", view=(-60, 20), pick="click", height=420,
                  fps=30, loop=True, grid=False, grid_toggle=None, picked=None, keep_picks=False, panes=None,
-                 flat=False):
+                 flat=False, plane=False, locked=False):
         if up not in ("x", "y", "z"):
             raise ValueError(f'up is "x", "y" or "z", not {up!r}')
         if pick not in ("click", "hover", "none"):
@@ -256,7 +259,8 @@ class Figure:
         if isinstance(scene, (str, os.PathLike)):
             title, scene = Path(scene).name, Path(scene).read_bytes()
         self.scene, self.controls, self.title, self.height = scene, dict(controls or {}), title, height
-        self.options = {"up": up, "view": list(view), "pick": pick, "flat": flat}
+        plane = plane if isinstance(plane, bool) else [int(p) for p in plane]
+        self.options = {"up": up, "view": list(view), "pick": pick, "flat": flat, "plane": plane, "locked": bool(locked)}
         self.setup = {
             "controls": {k: c.spec if isinstance(c, (Slider, Button)) else bool(c) for k, c in self.controls.items()},
             "frames": 1, "fps": fps, "loop": loop, "keepPicks": keep_picks,
@@ -295,21 +299,26 @@ class Figure:
         return self._urls[window]
 
     def save(self, path, *, width=800, height=None, scale=2, background=None, controls=None, fps=None, frames=None,
-             seconds=None, spin=None):
+             seconds=None, spin=None, crop=None):
         """Save the figure, headless: an image (.png) or a video (.gif, .apng; .mp4, .webm or .mov with ffmpeg on the
         PATH), drawn on the CPU by wgw's own renderer. width and height are in CSS pixels, scale pixels to each. A
         function's figure (or a widget's) is drawn with its controls as set up, or as `controls` gives. A video plays
-        the animation through, or, for a figure that doesn't animate, turns it `spin` degrees (360) in `seconds` (4)."""
+        the animation through, or, for a figure that doesn't animate, turns it `spin` degrees (360) in `seconds` (4).
+        Experimental (wgw's "vector" feature): .pdf and .svg are vector; `crop`, a margin in CSS pixels, trims them
+        to what's drawn."""
         controls = dict(controls or {})
         if isinstance(self.scene, (bytes, bytearray)):
             kind, body = "src", bytes(self.scene)
         elif callable(self.scene):
-            values = {k: c.spec[2] if isinstance(c, Slider) else bool(c) for k, c in self.controls.items()}
+            values = {k: _start(c) for k, c in self.controls.items()}
             kind, body = "scene", encode(self.scene(State({**values, **controls}, [])))
         else:
             kind, body = "scene", encode(self.scene)
         figure = {"width": width, "height": height or self.height, "scale": scale, "background": background,
-                  "up": self.options["up"], "view": self.options["view"], "flat": self.options["flat"]}
+                  "up": self.options["up"], "view": self.options["view"], "flat": self.options["flat"],
+                  "plane": self.options["plane"], "locked": self.options["locked"]}
+        if crop is not None:  # vector
+            figure["crop"] = crop
         video = {k: v for k, v in {"fps": fps, "frames": frames, "seconds": seconds, "spin": spin}.items() if v is not None}
         _window(serve=True).save({"type": "save", "path": str(Path(path).resolve()), "figure": figure, "video": video,
                                   "controls": controls, "setup": self.setup, "body": kind}, body)

@@ -85,14 +85,18 @@ wgw_pick <- function(s) { picks <- attr(s, "picks"); if (length(picks)) picks[[l
 #' A figure: a .wgw file's path (a widget, or a mesh); its layers (a named list, or one layer); or a function of a
 #' state returning them, called again whenever a control moves or a point is picked, with `controls` (sliders, and
 #' TRUE or FALSE for checkboxes) by name. up is "x", "y" or "z"; view is c(turn, tilt) in degrees; pick is "click",
-#' "hover" or "none"; height is in CSS pixels.
-wgw_figure <- function(scene, controls = list(), title = "wgw", up = "z", view = c(-60, 20), pick = "click", height = 420) {
+#' "hover" or "none"; height is in CSS pixels. plane shows the figure in 2D, the xy plane seen from above (TRUE, or
+#' a vector of panes, from 0); locked keeps readers from turning, panning or zooming.
+wgw_figure <- function(scene, controls = list(), title = "wgw", up = "z", view = c(-60, 20), pick = "click", height = 420,
+                       plane = FALSE, locked = FALSE) {
   if (is.character(scene)) {
     title <- basename(scene)
     scene <- readBin(scene, "raw", file.size(scene))
   }
   structure(list(scene = scene, controls = controls, title = title, height = height,
-                 options = list(up = up, view = I(view), pick = pick)), class = "wgw_figure")
+                 options = list(up = up, view = I(view), pick = pick,
+                                plane = if (is.logical(plane)) plane else I(as.integer(plane)), locked = locked)),
+            class = "wgw_figure")
 }
 
 print.wgw_figure <- function(x, ...) { wgw_show(x); invisible(x) }
@@ -172,7 +176,7 @@ wgw_save <- function(fig, path, width = 800, height = fig$height, scale = 2, bac
   body <- if (is.raw(fig$scene)) fig$scene else if (is.function(fig$scene))
     wgw_encode(fig$scene(structure(values, picks = list(), class = "wgw_state"))) else wgw_encode(fig$scene)
   figure <- list(width = width, height = height, scale = scale, background = background, up = fig$options$up,
-                 view = fig$options$view, flat = FALSE)
+                 view = fig$options$view, flat = FALSE, plane = fig$options$plane, locked = fig$options$locked)
   video <- Filter(Negate(is.null), list(fps = fps, frames = frames, seconds = seconds, spin = spin))
   if (!length(video)) video <- structure(list(), names = character())
   if (!length(controls)) controls <- structure(list(), names = character())

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use glam::{Vec2, Vec3};
 
-use crate::array::NdArray;
+use crate::array::{Data, NdArray};
 use crate::Rgba;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -47,6 +47,15 @@ pub struct LayerData {
 impl LayerData {
     pub fn new(kind: Kind) -> Self {
         LayerData { kind, arrays: HashMap::new(), numbers: HashMap::new(), colors: HashMap::new(), version: 0 }
+    }
+
+    pub fn set_array(&mut self, key: &str, array: NdArray) {
+        let array = if matches!(key, "vertices" | "vectors") && array.shape.last() == Some(&2) { lift_2d(array) } else { array };
+        self.arrays.insert(key.into(), array);
+    }
+
+    pub fn pane(&self) -> usize {
+        self.number("pane", 0.0).max(0.0) as usize
     }
 
     pub fn number(&self, key: &str, default: f64) -> f64 {
@@ -106,6 +115,14 @@ impl LayerData {
             }
         }
     }
+}
+
+fn lift_2d(array: NdArray) -> NdArray {
+    let Data::F32(v) = &array.data else { return array };
+    let data = v.chunks_exact(2).flat_map(|p| [p[0], p[1], 0.0]).collect();
+    let mut shape = array.shape.clone();
+    *shape.last_mut().unwrap() = 3;
+    NdArray { data: Data::F32(data), shape }
 }
 
 /// The page's colors, read from CSS, and the viewer-wide settings.

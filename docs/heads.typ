@@ -36,7 +36,9 @@ wgw_figure(function(s) list(mesh = wgw_mesh(vertices * s$t, faces)), list(t = wg
 
 In Rust, `wgw_show::Figure::widget(w)` runs a `Widget` natively: the same code `cargo wgw` compiles to a `.wgw`
 file. Julia and R count from 1, as those languages do (faces and segments, and a pick's vertex and frame); the
-others from 0. Arrays with one more leading axis than usual (frames × n × 3 vertices) are an animation.
+others from 0. Arrays with one more leading axis than usual (frames × n × 3 vertices) are an animation. Vertices
+can be n × 2, for a figure in 2D: every head's figure takes `plane` (on for every pane, or a list of panes) and
+`locked`, as a page's #link("/figures/#attributes")[attributes] do.
 
 Python also reads and writes `.wgw` mesh files, a mesh and any arrays its widget needs (`MeshData` in a widget):
 `wgw.write("spot.wgw", vertices, faces, evecs=evecs)` and `wgw.read("spot.wgw")`. A layer's parameters and
@@ -97,7 +99,8 @@ frames: a little-endian u32 length and a header, then a u32 length and a body. A
   [*to the head*], [],
   [`url <id> <url>`], [where the figure is served],
   [`scene <request> <id>`], [its scene, for the state in the body: a line `control <value> <name>` for each
-    control, and `pick <vertex> <frame> <x> <y> <z> <layer>` for each pick, the latest last],
+    control, `pick <vertex> <frame> <x> <y> <z> <layer>` for each pick, the latest last, and `frame <k>` for a live
+    figure's frame],
   [`closed <id>`], [its window was closed],
   [`saved <request>`, `failed <request> <message>`], [how a save went],
 )

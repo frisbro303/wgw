@@ -9,7 +9,7 @@ publish = false
 serde_json.workspace = true
 tao = { version = "0.37.2", optional = true }
 tiny_http = "0.12.0"
-wgw-headless = { path = "../headless", features = ["video", "widgets"] }
+wgw-headless = { path = "../headless", features = ["video", "widgets", "vector"] } # vector
 wry = { version = "0.57.2", optional = true }
 
 [dev-dependencies]

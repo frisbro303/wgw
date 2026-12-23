@@ -1,8 +1,10 @@
 // Widgets: WebAssembly modules (written in Rust with wgw-widget, or anything that compiles to WebAssembly). A
 // widget exports two functions, in Typst's plugin protocol, so the same file runs here and in a Typst document:
 //
-//   setup(mesh)         -> JSON: {controls, frames, fps, loop, grid, picked, panes, layout, links, under, wheelZoom, keepPicks}
+//   setup(mesh)         -> JSON: {controls, frames, fps, loop, grid, picked, panes, layout, links, under, wheelZoom, keepPicks, live, plane, locked}
 //   scene(mesh, state)  -> a patch (see wgw-scene's patch.rs): the layers for a state, {controls, picks, frame}
+//
+// A live widget is asked for one frame after another, state.frame counting up, each drawn as it comes.
 //
 // `mesh` is the figure's mesh file, if it has one apart from the widget (empty after the first call: the widget
 // keeps it). An animation is frames: scene is asked for each, and they're stacked into arrays with a frames axis. A
@@ -155,7 +157,7 @@ export async function instantiate(bytes) {
 const TYPES = { f4: Float32Array, u4: Uint32Array };
 
 // A patch from its bytes ("WGW1", the header's length, a JSON header, the arrays) as the viewer applies it:
-// {layers: {name: null | {type, params, remove, arrays: {key: {data, shape}}}}, text?}.
+// {layers: {name: null | {type, params, remove, arrays: {key: {data, shape}}}}, text?, controls?}.
 export function decodePatch(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (text.decode(bytes.subarray(0, 4)) !== "WGW1") throw new Error("the widget's result isn't a patch");
@@ -172,14 +174,16 @@ export function decodePatch(bytes) {
     }
     layers[name] = { type: l.type, params: l.params, remove: l.remove, arrays };
   }
-  return header.text === undefined ? { layers } : { layers, text: header.text };
+  const patch = header.text === undefined ? { layers } : { layers, text: header.text };
+  if (header.controls) patch.controls = header.controls;
+  return patch;
 }
 
 // Frames' patches as one: each array gets a leading frames axis (faces and segments, the same in every frame,
 // are taken from the first), parameters from the first. A layer only frame 0 has is the same in every frame.
 export function stackFrames(patches) {
   if (patches.length === 1) return patches[0];
-  const first = patches[0], out = { layers: {}, ...(first.text === undefined ? {} : { text: first.text }) };
+  const first = patches[0], out = { layers: {}, ...(first.text === undefined ? {} : { text: first.text }), ...(first.controls ? { controls: first.controls } : {}) };
   for (const [name, l] of Object.entries(first.layers)) {
     if (l === null) { out.layers[name] = null; continue; }
     if (!(name in patches[1].layers)) { out.layers[name] = l; continue; }  // unchanging: sent once
