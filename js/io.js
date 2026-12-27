@@ -1,9 +1,9 @@
-// Fetching a figure's file, and parsing a mesh file (.obj, or a .wgw file of arrays) in the core.
+// Fetching a figure's file (checked with the server each time, so a rebuilt figure shows), and parsing a mesh file (.obj, or a .wgw file of arrays) in the core.
 
 import { parse_mesh } from "./core/wgw_core.js";
 
 export async function fetchBytes(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { cache: "no-cache" });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());
 }
