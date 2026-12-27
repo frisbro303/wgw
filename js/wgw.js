@@ -109,11 +109,11 @@ const STYLE = `
 .wgw-controls button:hover{background:color-mix(in srgb,var(--c) 12%,transparent)}
 .wgw-controls button:active{background:color-mix(in srgb,var(--c) 25%,transparent)}
 .wgw-controls .wgw-toggle{display:inline-flex}
-.wgw-controls .wgw-toggle button{border-radius:0;padding:1px 8px;opacity:.6}
+.wgw-controls .wgw-toggle button{border-radius:0;padding:1px 8px;opacity:.45}
 .wgw-controls .wgw-toggle button+button{border-left-width:0}
 .wgw-controls .wgw-toggle button:first-child{border-radius:4px 0 0 4px}
 .wgw-controls .wgw-toggle button:last-child{border-radius:0 4px 4px 0}
-.wgw-controls .wgw-toggle button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--c) 18%,transparent)}
+.wgw-controls .wgw-toggle button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--c) 30%,transparent)}
 .wgw-controls button:focus-visible{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 22%,transparent)}`;
 
 const viewers = [];
