@@ -1,4 +1,5 @@
-// Fetching a figure's file (checked with the server each time, so a rebuilt figure shows), and parsing a mesh file (.obj, or a .wgw file of arrays) in the core.
+// Fetching a figure's file (checked with the server each time, so a rebuilt figure shows), and parsing a mesh
+// file (.obj, or a .wgw file of arrays) in the core.
 
 import { parse_mesh } from "./core/wgw_core.js";
 
