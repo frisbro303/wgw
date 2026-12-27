@@ -202,6 +202,14 @@ impl State {
         }
     }
 
+    /// The option chosen on a toggle. Panics if the widget has no toggle of that name.
+    pub fn choice(&self, name: &str) -> &str {
+        match self.values.get(name) {
+            Some(v) => v.as_str().unwrap_or_else(|| panic!("the control {name:?} is not a toggle")),
+            None => panic!("no toggle named {name:?}; the controls are {}", self.names()),
+        }
+    }
+
     fn names(&self) -> String {
         let mut names: Vec<_> = self.values.keys().map(|k| format!("{k:?}")).collect();
         names.sort();
@@ -277,6 +285,12 @@ impl Setup {
     }
     pub fn checkbox(mut self, name: &str, checked: bool) -> Self {
         self.controls.insert(name.into(), json!(checked));
+        self
+    }
+    /// A toggle between options, starting on `chosen`: `state.choice(name)` gives the option chosen.
+    pub fn toggle(mut self, name: &str, options: &[&str], chosen: &str) -> Self {
+        assert!(options.contains(&chosen), "{chosen:?} is not one of the options {options:?}");
+        self.controls.insert(name.into(), json!({ "options": options, "value": chosen }));
         self
     }
     /// A push button: `state.presses(name)` counts its presses, and each press asks for a new scene.

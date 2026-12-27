@@ -108,6 +108,12 @@ const STYLE = `
 .wgw-controls button{--c:var(--wgw-control,currentColor);font:inherit;color:inherit;background:none;border:1.5px solid var(--c);border-radius:4px;padding:1px 10px;cursor:pointer;transition:background .12s}
 .wgw-controls button:hover{background:color-mix(in srgb,var(--c) 12%,transparent)}
 .wgw-controls button:active{background:color-mix(in srgb,var(--c) 25%,transparent)}
+.wgw-controls .wgw-toggle{display:inline-flex}
+.wgw-controls .wgw-toggle button{border-radius:0;padding:1px 8px;opacity:.6}
+.wgw-controls .wgw-toggle button+button{border-left-width:0}
+.wgw-controls .wgw-toggle button:first-child{border-radius:4px 0 0 4px}
+.wgw-controls .wgw-toggle button:last-child{border-radius:0 4px 4px 0}
+.wgw-controls .wgw-toggle button[aria-pressed=true]{opacity:1;background:color-mix(in srgb,var(--c) 18%,transparent)}
 .wgw-controls button:focus-visible{outline:none;box-shadow:0 0 0 4px color-mix(in srgb,var(--c) 22%,transparent)}`;
 
 const viewers = [];
@@ -507,6 +513,25 @@ export class Viewer {
         this.controls[name] = 0;
         button.addEventListener("click", () => { this.controls[name] += 1; this.update(false); });
         this.controlHome(name).appendChild(button);
+        continue;
+      }
+      if (c.type === "toggle") {  // a toggle: the widget gets the option chosen
+        const group = Object.assign(document.createElement("span"), { className: "wgw-toggle" });
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", name);
+        const buttons = c.options.map((option) => {
+          const button = Object.assign(document.createElement("button"), { type: "button", textContent: option });
+          button.addEventListener("click", () => { if (this.controls[name] !== option) { choose(option); this.update(false); } });
+          return button;
+        });
+        const choose = (option) => {
+          this.controls[name] = option;
+          buttons.forEach((b, i) => b.setAttribute("aria-pressed", c.options[i] === option));
+        };
+        choose(c.value);
+        this.setters[name] = (value) => choose(String(value));
+        group.append(...buttons);
+        this.controlHome(name).appendChild(group);
         continue;
       }
       const label = document.createElement("label"), input = document.createElement("input"), output = document.createElement("output");
